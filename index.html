@@ -75,7 +75,7 @@ input[type="range"]::-moz-range-track{height:3px;background:var(--line);border-r
 input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;margin-top:-6px;border-radius:50%;background:var(--accent);border:2px solid var(--bg)}
 input[type="range"]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:var(--accent);border:2px solid var(--bg)}
 input[type="range"]:disabled{opacity:.4}
-.sw{display:flex;align-items:center;gap:10px;margin-top:11px;cursor:pointer;user-select:none}
+.sw{position:relative;display:flex;align-items:center;gap:10px;margin-top:11px;cursor:pointer;user-select:none}
 .sw input{position:absolute;opacity:0;width:1px;height:1px}
 .sw i{width:32px;height:18px;border-radius:9px;background:var(--line);position:relative;flex:none;transition:background .12s}
 .sw i::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:var(--muted);transition:transform .12s,background .12s}
@@ -103,6 +103,10 @@ input[type="range"]:disabled{opacity:.4}
 .bar .grp{display:flex;align-items:center;gap:6px}
 .bar .cap{color:var(--muted);font-size:12px;margin-right:2px}
 .bar .sep{width:1px;height:20px;background:var(--line)}
+.bar select.mini{width:auto;padding:5px 8px;font-size:13px}
+.sp{margin:0;padding:10px;border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:260px;font:13px/1.1 "Segoe UI Symbol","Noto Sans Symbols 2","Apple Braille","DejaVu Sans Mono","DejaVu Sans",monospace;white-space:pre;letter-spacing:0;min-height:40px}
+.sp.dark{background:#15171a;color:#f2f2f2}
+.sp.light{background:#ffffff;color:#111111}
 .vp{overflow:auto;display:flex;padding:26px;min-height:0}
 .plate{position:relative;margin:auto;line-height:0}
 .plate::before{content:"";position:absolute;inset:-10px;pointer-events:none;background:
@@ -296,6 +300,35 @@ dialog code{font:12px var(--mono);background:var(--bg);padding:6px 8px;border-ra
       <input type="range" id="zoom" min="25" max="400" step="5" value="100" disabled></div>
   </details>
 
+  <details class="sec" open id="shareSec">
+    <summary>Copy for sharing</summary>
+    <p class="hint">Makes a small text version that keeps its shape when pasted into chats, comments and descriptions. The normal Copy buttons are unchanged. Pick Braille or Blocks next to the Copy for sharing button.</p>
+    <div class="f"><div class="lab"><span>Width in characters</span></div>
+      <select id="shareW" aria-label="Sharing width">
+        <option value="24">Tiny, 24</option>
+        <option value="32" selected>Small, 32 (recommended)</option>
+        <option value="40">Medium, 40</option>
+        <option value="60">Large, 60 (desktop only)</option>
+      </select></div>
+    <div class="f"><div class="lab"><span>Pasting into</span></div>
+      <select id="shareBg" aria-label="Where it will be pasted">
+        <option value="dark">A dark chat or app</option>
+        <option value="light">A light chat or app</option>
+      </select></div>
+    <div class="f"><div class="lab"><span>Shading</span></div>
+      <select id="shareDither" aria-label="Sharing shading">
+        <option value="atk" selected>Crisp (Atkinson)</option>
+        <option value="fs">Smooth (Floyd-Steinberg)</option>
+        <option value="bayer">Regular grain (Bayer)</option>
+        <option value="none">Hard edges, best for logos</option>
+      </select></div>
+    <label class="sw"><input type="checkbox" id="shareFill" checked><i></i><span>Faint dot in empty areas<small>Keeps the shape in apps that squeeze blank space (Braille only)</small></span></label>
+    <div class="f"><div class="lab"><span>Preview</span><output id="shareInfo"></output></div>
+      <pre class="sp dark" id="sharePrev" aria-label="Preview of the text that will be copied"></pre>
+      <p class="hint warn" id="shareWarn" hidden>This looks empty. The picture may match the chat colour. Switch Pasting into, or turn on Invert in Tone.</p></div>
+    <p class="hint">Every app uses its own font, so a little drift can happen. Paste once to test. Wider than about 40 may wrap on a phone and break the picture. Email often bends the shape, so send a PNG there.</p>
+  </details>
+
   <details class="sec" open data-tabs="video camera">
     <summary>Live and recording</summary>
     <div class="f"><div class="lab"><span>Live frame rate</span></div>
@@ -330,6 +363,9 @@ dialog code{font:12px var(--mono);background:var(--bg);padding:6px 8px;border-ra
     <div class="grp"><span class="cap">Copy</span>
       <button class="btn sm" id="copyTxt" type="button">Text</button>
       <button class="btn sm" id="copyMd" type="button">Markdown</button></div>
+    <div class="grp"><span class="cap">Share</span>
+      <select id="shareStyle" class="mini" aria-label="Sharing style"><option value="braille">Braille dots</option><option value="blocks">Blocks</option></select>
+      <button class="btn sm primary" id="copyShare" type="button">Copy for sharing</button></div>
     <div class="grp"><span class="cap">Save</span>
       <button class="btn sm" id="saveTxt" type="button">.txt</button>
       <button class="btn sm" id="savePng" type="button">.png</button>
@@ -1042,7 +1078,7 @@ function renderNow(){
   let G;
   try{G=convert(src);}
   catch(e){showMessage('This picture could not be read.\n'+(e&&e.name==='SecurityError'?'The browser marked it as unsafe.':'Try another file.'));return false;}
-  S.G=G;present(G);statusLine(G,src);
+  S.G=G;present(G);statusLine(G,src);shareHook();
   return true;
 }
 function isLiveRunning(){return liveTab()&&!S.frozen&&!!currentSource();}
@@ -1341,15 +1377,15 @@ function stopRecordings(){
 }
 
 /* ---------- copy and save ---------- */
-async function copyText(txt){
+async function copyText(txt,okMsg){
   try{
-    if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(txt);toast('Copied.');return;}
+    if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(txt);toast(okMsg||'Copied.');return;}
   }catch(e){}
   const ta=document.createElement('textarea');ta.value=txt;
   ta.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
   document.body.appendChild(ta);ta.select();
   let ok=false;try{ok=document.execCommand('copy');}catch(e){}
-  ta.remove();toast(ok?'Copied.':'The browser blocked copying. Use Save .txt instead.');
+  ta.remove();toast(ok?(okMsg||'Copied.'):'The browser blocked copying. Use Save .txt instead.');
 }
 function needG(){if(!S.G){toast('Nothing to save yet.');return null;}return S.G;}
 
@@ -1582,6 +1618,69 @@ function bind(){
 
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)S.lastT=0;});
   window.addEventListener('pagehide',()=>{if(S.camStream)S.camStream.getTracks().forEach(t=>t.stop());});
+  bindShare();
+}
+
+/* ---------- copy for sharing: a small text picture that keeps its shape when pasted ---------- */
+function packBraille(G,W,fill){
+  const R=G.rows,Hc=Math.ceil(R/4),L=G.lines,out=[];
+  const px=(x,y)=>(y<R&&L[y][x]==='#')?1:0;
+  for(let cy=0;cy<Hc;cy++){
+    let s='';
+    for(let cx=0;cx<W;cx++){
+      const x=cx*2,y=cy*4;
+      let b=px(x,y)|(px(x,y+1)<<1)|(px(x,y+2)<<2)|(px(x+1,y)<<3)|(px(x+1,y+1)<<4)|(px(x+1,y+2)<<5)|(px(x,y+3)<<6)|(px(x+1,y+3)<<7);
+      if(!b&&fill)b=4;
+      s+=String.fromCharCode(0x2800+b);
+    }
+    out.push(s);
+  }
+  return out.join('\n');
+}
+function shareText(src){
+  const style=$('shareStyle').value,W=+$('shareW').value,lightApp=$('shareBg').value==='light';
+  const keep=Object.assign({},P);
+  try{
+    P.look={bg:'#000000',fg:'#ffffff',light:lightApp};
+    P.text=[];P.edgeDir=false;P.color=false;P.dither=$('shareDither').value;
+    if(style==='braille'){
+      P.cols=W*2;P.aspect=1;P.glyphs=[' ','#'];
+      return packBraille(convert(src),W,$('shareFill').checked);
+    }
+    P.cols=W;P.aspect=0.5;P.glyphs=['\u2591','\u2592','\u2593','\u2588'];
+    return convert(src).lines.join('\n');
+  }finally{Object.assign(P,keep);}
+}
+let shareT=0;
+function shareHook(){
+  if(shareT||!$('shareSec').open)return;
+  shareT=setTimeout(sharePreviewNow,liveTab()?700:250);
+}
+function sharePreviewNow(){
+  shareT=0;
+  const el=$('sharePrev'),info=$('shareInfo');
+  el.className='sp '+($('shareBg').value==='light'?'light':'dark');
+  $('shareFill').disabled=$('shareStyle').value!=='braille';
+  const src=currentSource();
+  let t=null;
+  if(src){try{t=shareText(src);}catch(e){t=null;}}
+  if(t===null){el.textContent='';info.textContent='';$('shareWarn').hidden=true;return null;}
+  el.textContent=t;
+  $('shareWarn').hidden=new Set(t.replace(/\n/g,'')).size>1;
+  info.textContent=$('shareW').value+' wide, '+t.split('\n').length+' lines, '+t.replace(/\n/g,'').length+' characters';
+  return t;
+}
+function bindShare(){
+  const light=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches;
+  $('shareBg').value=light?'light':'dark';
+  ['shareStyle','shareW','shareBg','shareDither','shareFill'].forEach(id=>$(id).addEventListener('change',sharePreviewNow));
+  $('shareSec').addEventListener('toggle',()=>{if($('shareSec').open)sharePreviewNow();});
+  $('copyShare').addEventListener('click',()=>{
+    if(!currentSource()){toast('Nothing to copy yet.');return;}
+    const t=sharePreviewNow();
+    if(t===null){toast('That picture could not be converted.');return;}
+    copyText(t,'Copied for sharing. Paste it into a chat, comment or description.');
+  });
 }
 
 /* ---------- start ---------- */
